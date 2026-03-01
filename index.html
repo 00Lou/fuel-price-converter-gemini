@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Fuel Price Converter</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --border: #e2e8f0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+            display: flex;
+            justify-content: center;
+            padding: 2rem 1rem;
+            margin: 0;
+        }
+
+        .container {
+            background: var(--card);
+            max-width: 500px;
+            width: 100%;
+            padding: 2rem;
+            border-radius: 12px;
+            shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            border: 1px solid var(--border);
+        }
+
+        h1 { font-size: 1.5rem; margin-bottom: 0.5rem; color: var(--primary); }
+        p.subtitle { font-size: 0.875rem; color: #64748b; margin-bottom: 2rem; }
+
+        .input-group { margin-bottom: 1.5rem; }
+        label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 0.5rem; }
+        
+        input, select {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 1rem;
+            box-sizing: border-box;
+        }
+
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+        .result-card {
+            background: #eff6ff;
+            padding: 1.5rem;
+            border-radius: 8px;
+            text-align: center;
+            margin-top: 2rem;
+            border: 1px solid #dbeafe;
+        }
+
+        .result-price { font-size: 2rem; font-weight: 800; color: var(--primary); display: block; }
+        .result-unit { font-size: 0.875rem; color: #64748b; }
+
+        footer {
+            margin-top: 2rem;
+            font-size: 0.75rem;
+            color: #94a3b8;
+            border-top: 1px solid var(--border);
+            padding-top: 1rem;
+        }
+
+        .status { font-style: italic; color: #059669; }
+        .error { color: #dc2626; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Fuel Converter</h1>
+    <p class="subtitle">Reference tool for international price comparison.</p>
+
+    <div class="input-group">
+        <label>Enter Original Price</label>
+        <div class="grid">
+            <input type="number" id="inputPrice" placeholder="e.g. 1.45" step="0.01">
+            <select id="sourceCurrency">
+                <option value="GBP">GBP (£)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="CAD">CAD ($)</option>
+                <option value="AUD">AUD ($)</option>
+            </select>
+        </div>
+        <select id="sourceUnit" style="margin-top: 0.5rem;">
+            <option value="litre">per Litre</option>
+            <option value="usGal">per US Gallon</option>
+            <option value="impGal">per Imperial Gallon</option>
+        </select>
+    </div>
+
+    <hr style="border: 0; border-top: 1px solid var(--border); margin: 2rem 0;">
+
+    <div class="input-group">
+        <label>Convert To</label>
+        <div class="grid">
+            <select id="targetCurrency">
+                <option value="USD">USD ($)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="CAD">CAD ($)</option>
+                <option value="AUD">AUD ($)</option>
+            </select>
+            <select id="targetUnit">
+                <option value="usGal">per US Gallon</option>
+                <option value="litre">per Litre</option>
+                <option value="impGal">per Imperial Gallon</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="result-card">
+        <span class="result-unit" id="resLabel">Converted Price</span>
+        <span class="result-price" id="resPrice">--</span>
+    </div>
+
+    <footer>
+        <p id="apiStatus">Fetching latest exchange rates...</p>
+        <p>Data Source: Frankfurter (ECB)<br>
+        1 US Gal ≈ 3.785L | 1 Imp Gal ≈ 4.546L</p>
+    </footer>
+</div>
+
+<script>
+    const US_GAL_TO_LITRE = 3.78541;
+    const IMP_GAL_TO_LITRE = 4.54609;
+    
+    let rates = null;
+
+    async function fetchRates() {
+        try {
+            const response = await fetch('https://api.frankfurter.app/latest?from=USD');
+            const data = await response.json();
+            rates = data.rates;
+            rates['USD'] = 1; // Base reference
+            document.getElementById('apiStatus').innerHTML = `Rates updated: ${data.date} (Source: Frankfurter)`;
+            calculate();
+        } catch (error) {
+            document.getElementById('apiStatus').innerHTML = `<span class="error">Error loading exchange rates. Please check your connection.</span>`;
+        }
+    }
+
+    function calculate() {
+        const inputPrice = parseFloat(document.getElementById('inputPrice').value);
+        if (isNaN(inputPrice) || !rates) return;
+
+        const sourceCurr = document.getElementById('sourceCurrency').value;
+        const targetCurr = document.getElementById('targetCurrency').value;
+        const sourceUnit = document.getElementById('sourceUnit').value;
+        const targetUnit = document.getElementById('targetUnit').value;
+
+        // 1. Normalize to Price per Litre in USD
+        let pricePerLitreUSD;
+        
+        // Convert unit to litre
+        let pricePerLitreSource = inputPrice;
+        if (sourceUnit === 'usGal') pricePerLitreSource = inputPrice / US_GAL_TO_LITRE;
+        if (sourceUnit === 'impGal') pricePerLitreSource = inputPrice / IMP_GAL_TO_LITRE;
+
+        // Convert currency to USD
+        pricePerLitreUSD = pricePerLitreSource / rates[sourceCurr];
+
+        // 2. Convert USD to Target Currency
+        let targetPricePerLitre = pricePerLitreUSD * rates[targetCurr];
+
+        // 3. Convert Litre to Target Unit
+        let finalPrice = targetPricePerLitre;
+        if (targetUnit === 'usGal') finalPrice = targetPricePerLitre * US_GAL_TO_LITRE;
+        if (targetUnit === 'impGal') finalPrice = targetPricePerLitre * IMP_GAL_TO_LITRE;
+
+        // 4. Display
+        const currencySymbols = { 'GBP': '£', 'USD': '$', 'EUR': '€', 'CAD': 'CA$', 'AUD': 'A$' };
+        const unitLabels = { 'litre': 'Litre', 'usGal': 'US Gallon', 'impGal': 'Imperial Gallon' };
+        
+        document.getElementById('resPrice').innerText = `${currencySymbols[targetCurr]}${finalPrice.toFixed(2)}`;
+        document.getElementById('resLabel').innerText = `Price per ${unitLabels[targetUnit]}`;
+    }
+
+    // Listeners
+    document.querySelectorAll('input, select').forEach(el => {
+        el.addEventListener('input', calculate);
+    });
+
+    // Initialize
+    fetchRates();
+</script>
+
+</body>
+</html>
